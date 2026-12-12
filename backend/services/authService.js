@@ -5,12 +5,16 @@ const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
 const MAX_ATTEMPTS = 8;
 const WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 
-// Read signing secret from env or generate a strong CSPRNG secret per boot
+// Read signing secret from env or derive a deterministic cross-lambda fallback
 const SESSION_SECRET =
-  process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+  process.env.SESSION_SECRET ||
+  crypto
+    .createHash('sha256')
+    .update(process.env.MONGODB_URI || 'dealflow-vercel-hmac-secret-v1')
+    .digest('hex');
 
-// Active server-side session allowlist (enables immediate logout revocation)
-const activeSessions = new Map();
+// Explicit logout revocation blocklist (stateless HMAC handles cross-lambda verification)
+const revokedJtis = new Set();
 // Per-IP failed login rate-limit tracker
 const failedAttempts = new Map();
 
@@ -105,10 +109,9 @@ function verifyToken(token) {
   try {
     const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
     if (!payload.jti || !payload.exp || Date.now() > payload.exp) {
-      if (payload.jti) activeSessions.delete(payload.jti);
       return null;
     }
-    if (!activeSessions.has(payload.jti)) return null;
+    if (revokedJtis.has(payload.jti)) return null;
     return payload;
   } catch {
     return null;
@@ -176,7 +179,6 @@ function authenticateCredentials(email, password, clientIp) {
     exp
   };
 
-  activeSessions.set(jti, { userId: user.id, exp });
   const token = signPayload(payload);
 
   return {
@@ -211,7 +213,7 @@ function revokeSession(req) {
   const token = extractToken(req);
   const payload = verifyToken(token);
   if (payload?.jti) {
-    activeSessions.delete(payload.jti);
+    revokedJtis.add(payload.jti);
   }
 }
 

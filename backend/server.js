@@ -34,6 +34,39 @@ app.use(
 );
 app.use(express.json({ limit: '2mb' }));
 
+// Ensure store is initialized before handling requests (crucial on Vercel serverless cold starts)
+let storeInitPromise = null;
+function ensureStoreReady() {
+  if (!storeInitPromise) {
+    storeInitPromise = initStore();
+  }
+  return storeInitPromise;
+}
+
+app.use(async (_req, _res, next) => {
+  await ensureStoreReady();
+  next();
+});
+
+// Root route
+app.get('/', async (_req, res) => {
+  const companies = await getAllCompanies();
+  res.json({
+    ok: true,
+    service: 'DealFlow B2B Matchmaking API',
+    storage: getStorageMode(),
+    companiesCount: companies.length,
+    endpoints: [
+      'GET /api/health',
+      'POST /api/auth/login',
+      'GET /api/companies',
+      'GET /api/matches/:companyId',
+      'GET /api/connections',
+      'GET /api/metrics'
+    ]
+  });
+});
+
 // Health check
 app.get('/api/health', async (_req, res) => {
   const companies = await getAllCompanies();
@@ -58,10 +91,11 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(result.status).json({ error: result.error });
   }
 
+  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
   res.cookie(SESSION_COOKIE, result.token, {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    sameSite: isProd ? 'none' : 'lax',
+    secure: isProd,
     maxAge: SESSION_TTL_MS,
     path: '/'
   });
@@ -298,11 +332,12 @@ app.get('/api/metrics', async (_req, res) => {
   }
 });
 
-async function start() {
-  await initStore();
-  app.listen(PORT, () => {
-    console.log(`[DealFlow] API listening on http://localhost:${PORT} (mode: ${getStorageMode()})`);
+if (require.main === module) {
+  ensureStoreReady().then(() => {
+    app.listen(PORT, () => {
+      console.log(`[DealFlow] API listening on http://localhost:${PORT} (mode: ${getStorageMode()})`);
+    });
   });
 }
 
-start();
+module.exports = app;

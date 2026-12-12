@@ -57,6 +57,20 @@ FRONTEND_ORIGIN=http://localhost:3000
 NEXT_PUBLIC_API_URL=http://localhost:5000
 ```
 
+## Deploying on Vercel (Monorepo)
+
+Deploy `/backend` and `/frontend` as **two separate Vercel projects** from the same GitHub repository:
+
+1. **Backend Vercel Project**
+   - **Root Directory:** `backend`
+   - **Framework Preset:** Other
+   - Optional Env Vars: `MONGODB_URI`, `SESSION_SECRET`, `GEMINI_API_KEY`
+2. **Frontend Vercel Project**
+   - **Root Directory:** `frontend`
+   - **Framework Preset:** Next.js
+   - **Environment Variable:** `NEXT_PUBLIC_API_URL=https://<your-backend-project>.vercel.app`
+   - *(Note: Setting Root Directory to `frontend` is required so Vercel finds `frontend/package.json` instead of returning `404: DEPLOYMENT_NOT_FOUND`.)*
+
 ## Key Demo Flows to Test
 
 1. **Default company:** Starts viewing as **Sharma Foods (Bhopal, MP)**.
